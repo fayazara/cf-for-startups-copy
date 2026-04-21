@@ -1,0 +1,244 @@
+/**
+ * Seed script for the cf-for-startups D1 database.
+ * Run with: npx wrangler d1 execute cf-for-startups-db --local --file=scripts/seed.sql
+ */
+
+// This file generates the SQL. Run `npx tsx scripts/seed.ts > scripts/seed.sql`
+// Then apply with wrangler.
+
+const accelerators = [
+  // Tier 1
+  {
+    name: "Y Combinator",
+    code: "yc",
+    tier: "tier1",
+    portfolioUrl: "https://www.ycombinator.com/companies",
+  },
+  {
+    name: "Station F",
+    code: "stationf",
+    tier: "tier1",
+    portfolioUrl: "https://stationf.co/startups",
+  },
+  {
+    name: "Plug and Play",
+    code: "plugandplay",
+    tier: "tier1",
+    portfolioUrl: "https://www.plugandplaytechcenter.com/portfolio",
+  },
+
+  // Affiliated
+  {
+    name: "Techstars",
+    code: "techstars",
+    tier: "affiliated",
+    portfolioUrl: "https://www.techstars.com/portfolio",
+  },
+  {
+    name: "500 Global",
+    code: "500global",
+    tier: "affiliated",
+    portfolioUrl: "https://500.co/startups",
+  },
+  {
+    name: "MassChallenge",
+    code: "masschallenge",
+    tier: "affiliated",
+    portfolioUrl: "https://masschallenge.org/startups",
+  },
+  {
+    name: "Seedcamp",
+    code: "seedcamp",
+    tier: "affiliated",
+    portfolioUrl: "https://seedcamp.com/portfolio",
+  },
+  {
+    name: "Antler",
+    code: "antler",
+    tier: "affiliated",
+    portfolioUrl: "https://www.antler.co/portfolio",
+  },
+  {
+    name: "Entrepreneur First",
+    code: "ef",
+    tier: "affiliated",
+    portfolioUrl: "https://www.joinef.com/companies",
+  },
+  {
+    name: "SOSV",
+    code: "sosv",
+    tier: "affiliated",
+    portfolioUrl: "https://sosv.com/portfolio",
+  },
+  {
+    name: "Startupbootcamp",
+    code: "startupbootcamp",
+    tier: "affiliated",
+    portfolioUrl: "https://www.startupbootcamp.org/portfolio",
+  },
+  {
+    name: "Alchemist Accelerator",
+    code: "alchemist",
+    tier: "affiliated",
+    portfolioUrl: "https://alchemistaccelerator.com/portfolio",
+  },
+  {
+    name: "Founders Factory",
+    code: "foundersfactory",
+    tier: "affiliated",
+    portfolioUrl: "https://foundersfactory.com/portfolio",
+  },
+  {
+    name: "Microsoft for Startups",
+    code: "msft_startups",
+    tier: "affiliated",
+    portfolioUrl: null,
+  },
+  {
+    name: "Google for Startups",
+    code: "google_startups",
+    tier: "affiliated",
+    portfolioUrl: null,
+  },
+  {
+    name: "AWS Activate",
+    code: "aws_activate",
+    tier: "affiliated",
+    portfolioUrl: null,
+  },
+]
+
+const vcPartners = [
+  // Tier 1 VCs ($250K tier)
+  {
+    name: "Y Combinator",
+    tier: "tier1",
+    aliases: ["YC", "Y Combinator", "ycombinator"],
+  },
+  {
+    name: "Andreessen Horowitz",
+    tier: "tier1",
+    aliases: ["a16z", "Andreessen Horowitz", "AH"],
+  },
+  {
+    name: "Sequoia Capital",
+    tier: "tier1",
+    aliases: ["Sequoia", "Sequoia Capital"],
+  },
+  {
+    name: "Plug and Play",
+    tier: "tier1",
+    aliases: ["Plug and Play", "Plug & Play", "Plug and Play Tech Center"],
+  },
+  {
+    name: "Station F",
+    tier: "tier1",
+    aliases: ["Station F", "StationF"],
+  },
+
+  // Network VCs ($100K tier)
+  {
+    name: "Accel",
+    tier: "network",
+    aliases: ["Accel", "Accel Partners"],
+  },
+  {
+    name: "Greylock Partners",
+    tier: "network",
+    aliases: ["Greylock", "Greylock Partners"],
+  },
+  {
+    name: "Lightspeed Venture Partners",
+    tier: "network",
+    aliases: ["Lightspeed", "Lightspeed Ventures", "LSVP"],
+  },
+  {
+    name: "Index Ventures",
+    tier: "network",
+    aliases: ["Index", "Index Ventures"],
+  },
+  {
+    name: "Benchmark",
+    tier: "network",
+    aliases: ["Benchmark", "Benchmark Capital"],
+  },
+  {
+    name: "General Catalyst",
+    tier: "network",
+    aliases: ["General Catalyst", "GC"],
+  },
+  {
+    name: "Founders Fund",
+    tier: "network",
+    aliases: ["Founders Fund", "FF"],
+  },
+  {
+    name: "Bessemer Venture Partners",
+    tier: "network",
+    aliases: ["Bessemer", "BVP"],
+  },
+  {
+    name: "Kleiner Perkins",
+    tier: "network",
+    aliases: ["Kleiner Perkins", "KPCB", "Kleiner"],
+  },
+  {
+    name: "NEA",
+    tier: "network",
+    aliases: ["NEA", "New Enterprise Associates"],
+  },
+  {
+    name: "GV",
+    tier: "network",
+    aliases: ["GV", "Google Ventures"],
+  },
+  {
+    name: "Tiger Global",
+    tier: "network",
+    aliases: ["Tiger Global", "Tiger Global Management"],
+  },
+  {
+    name: "SoftBank Vision Fund",
+    tier: "network",
+    aliases: ["SoftBank", "SoftBank Vision Fund", "SVF"],
+  },
+  {
+    name: "Insight Partners",
+    tier: "network",
+    aliases: ["Insight", "Insight Partners", "Insight Venture Partners"],
+  },
+  {
+    name: "Khosla Ventures",
+    tier: "network",
+    aliases: ["Khosla", "Khosla Ventures"],
+  },
+]
+
+// Generate SQL
+const lines: string[] = []
+
+lines.push("-- Seed data for cf-for-startups")
+lines.push("-- Generated by scripts/seed.ts")
+lines.push("")
+
+// Accelerators
+lines.push("-- Accelerators")
+for (const a of accelerators) {
+  const id = crypto.randomUUID()
+  lines.push(
+    `INSERT INTO accelerators (id, name, code, tier, portfolio_url) VALUES ('${id}', '${a.name}', '${a.code}', '${a.tier}', ${a.portfolioUrl ? `'${a.portfolioUrl}'` : "NULL"});`
+  )
+}
+
+lines.push("")
+
+// VC Partners
+lines.push("-- VC Partners")
+for (const vc of vcPartners) {
+  const id = crypto.randomUUID()
+  lines.push(
+    `INSERT INTO vc_partners (id, name, tier, aliases) VALUES ('${id}', '${vc.name}', '${vc.tier}', '${JSON.stringify(vc.aliases)}');`
+  )
+}
+
+console.log(lines.join("\n"))

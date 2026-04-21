@@ -1,0 +1,55 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cf-for-startups",
+  "compatibility_date": "2025-09-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "@tanstack/react-start/server-entry",
+  "observability": {
+    "enabled": true,
+  },
+  "upload_source_maps": true,
+
+  // D1 Database
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cf-for-startups-db",
+      "database_id": "3e1f68c8-0335-4c59-ba4a-b8335fb649fb",
+      "migrations_dir": "drizzle",
+    },
+  ],
+
+  // Workers AI
+  "ai": {
+    "binding": "AI",
+  },
+
+  // Secrets (set via `wrangler secret put <NAME>` for production)
+  // Locally these are read from .dev.vars
+  // GITHUB_TOKEN, LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, PARALLEL_API_KEY
+  // CF_OAUTH_CLIENT_ID, CF_OAUTH_CLIENT_SECRET
+
+  // Non-secret vars (environment-specific config)
+  "vars": {
+    "LINKEDIN_REDIRECT_URI": "http://localhost:3000/linkedin-auth-confirmation",
+    "CF_OAUTH_REDIRECT_URI": "http://localhost:3000/cloudflare-auth-confirmation",
+    "CF_DASH_BASE_URL": "https://dash.staging.cloudflare.com",
+    "CF_API_BASE_URL": "https://api.staging.cloudflare.com",
+    "SENDER_EMAIL": "noreply@startup.cfdata.org",
+  },
+
+  // Send Email binding (Cloudflare Email Routing)
+  "send_email": [
+    {
+      "name": "SEND_EMAIL",
+    },
+  ],
+
+  // Service Binding to the agent worker
+  "services": [
+    {
+      "binding": "AGENT",
+      "service": "cf-for-startups-agent",
+    },
+  ],
+}

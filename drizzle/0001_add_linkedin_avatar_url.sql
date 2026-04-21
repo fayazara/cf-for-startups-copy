@@ -1,0 +1,1 @@
+ALTER TABLE `applications` ADD `linkedin_avatar_url` text;

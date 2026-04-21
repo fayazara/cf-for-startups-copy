@@ -1,0 +1,1 @@
+ALTER TABLE `applications` ADD `social_media_data` text;

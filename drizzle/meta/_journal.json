@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1775463264984,
+      "tag": "0000_damp_crusher_hogan",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1775542775391,
+      "tag": "0001_add_linkedin_avatar_url",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1775550778059,
+      "tag": "0002_past_gorilla_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1775552692508,
+      "tag": "0003_aberrant_scarecrow",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1776144798261,
+      "tag": "0004_foamy_darkhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1776146135265,
+      "tag": "0005_fantastic_warhawk",
+      "breakpoints": true
+    }
+  ]
+}
