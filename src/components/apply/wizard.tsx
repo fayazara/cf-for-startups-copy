@@ -11,21 +11,19 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useWizard } from "@/hooks/use-wizard"
 import { submitApplication } from "@/server/applications"
+import { MAX_COMPANY_AGE_YEARS } from "@/lib/constants"
 
 import { StepCompany } from "./step-company"
 import {
   StepContact,
-  type LinkedInProfileData,
   type CloudflareProfileData,
 } from "./step-contact"
 import { StepFunding } from "./step-funding"
-import { StepAccelerator } from "./step-accelerator"
 import {
   defaultFormData,
   type ApplicationFormData,
   type FormErrors,
 } from "./types"
-import type { Accelerator } from "@/db/schema"
 
 const STEPS = [
   {
@@ -34,22 +32,16 @@ const STEPS = [
     description: "Tell us about your company",
   },
   { id: "contact", title: "Contact", description: "Your contact information" },
-  { id: "funding", title: "Funding", description: "Your funding details" },
   {
-    id: "accelerator",
-    title: "Accelerator",
-    description: "Accelerator & referral info",
+    id: "funding",
+    title: "Funding",
+    description: "Funding, accelerator & referral info",
   },
 ]
-
-interface WizardProps {
-  accelerators: Accelerator[]
-}
 
 function validateStep(
   step: number,
   data: ApplicationFormData,
-  linkedInProfile: LinkedInProfileData | null,
   cloudflareProfile: CloudflareProfileData | null
 ): FormErrors {
   const errors: FormErrors = {}
@@ -71,19 +63,15 @@ function validateStep(
     } else {
       const year = parseInt(data.foundedYear)
       const currentYear = new Date().getFullYear()
-      if (year < currentYear - 7 || year > currentYear) {
-        errors.foundedYear = `Must be between ${currentYear - 7} and ${currentYear}`
+      if (year < currentYear - MAX_COMPANY_AGE_YEARS || year > currentYear) {
+        errors.foundedYear = `Must be between ${currentYear - MAX_COMPANY_AGE_YEARS} and ${currentYear}`
       }
     }
   }
 
   if (step === 1) {
-    if (!linkedInProfile) {
-      errors.linkedinUrl = "Please verify your LinkedIn identity"
-    }
-    if (!cloudflareProfile) {
-      errors.cloudflareAccount = "Please connect your Cloudflare account"
-    } else if (
+    if (
+      cloudflareProfile &&
       cloudflareProfile.accounts.length > 1 &&
       !data.cloudflareAccountId
     ) {
@@ -106,11 +94,11 @@ function validateStep(
   return errors
 }
 
-export function ApplicationWizard({ accelerators }: WizardProps) {
+export function ApplicationWizard() {
   const navigate = useNavigate()
   const wizard = useWizard(STEPS)
   const [formData, setFormData] = useState<ApplicationFormData>(() => {
-    // Restore form data from sessionStorage if returning from LinkedIn OAuth
+    // Restore form data from sessionStorage if returning from Cloudflare OAuth
     if (typeof window !== "undefined") {
       const saved = sessionStorage.getItem("wizard_form_data")
       if (saved) {
@@ -124,20 +112,6 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
     }
     return defaultFormData
   })
-  const [linkedInProfile, setLinkedInProfile] =
-    useState<LinkedInProfileData | null>(() => {
-      if (typeof window !== "undefined") {
-        const saved = sessionStorage.getItem("wizard_linkedin_profile")
-        if (saved) {
-          try {
-            return JSON.parse(saved)
-          } catch {
-            return null
-          }
-        }
-      }
-      return null
-    })
   const [cloudflareProfile, setCloudflareProfile] =
     useState<CloudflareProfileData | null>(() => {
       if (typeof window !== "undefined") {
@@ -156,7 +130,7 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Restore wizard step if returning from LinkedIn OAuth
+  // Restore wizard step if returning from Cloudflare OAuth
   useEffect(() => {
     if (typeof window !== "undefined") {
       const savedStep = sessionStorage.getItem("wizard_step")
@@ -167,7 +141,7 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
     }
   }, [])
 
-  // Save form data to sessionStorage before LinkedIn redirect
+  // Save form data to sessionStorage before OAuth redirect
   useEffect(() => {
     if (typeof window !== "undefined") {
       sessionStorage.setItem("wizard_form_data", JSON.stringify(formData))
@@ -189,23 +163,6 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
     []
   )
 
-  const handleLinkedInProfile = useCallback((profile: LinkedInProfileData) => {
-    setLinkedInProfile(profile)
-    sessionStorage.setItem("wizard_linkedin_profile", JSON.stringify(profile))
-    // Auto-fill name and email from LinkedIn if not already filled
-    setFormData((prev) => ({
-      ...prev,
-      contactName: prev.contactName || profile.name,
-      contactEmail: prev.contactEmail || profile.email,
-      linkedinUrl: `https://www.linkedin.com/in/${profile.linkedinId}`,
-    }))
-    setErrors((prev) => {
-      const next = { ...prev }
-      delete next.linkedinUrl
-      return next
-    })
-  }, [])
-
   const handleCloudflareProfile = useCallback(
     (profile: CloudflareProfileData) => {
       setCloudflareProfile(profile)
@@ -216,14 +173,28 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
       // Auto-set account ID if there's exactly one account
       const accountId =
         profile.accounts.length === 1 ? profile.accounts[0].id : ""
+      // Build full name from first + last
+      const fullName = [profile.firstName, profile.lastName]
+        .filter(Boolean)
+        .join(" ")
+      // Get the account type if a single account was selected
+      const accountType =
+        profile.accounts.length === 1
+          ? (profile.accounts[0].type ?? "")
+          : ""
       setFormData((prev) => ({
         ...prev,
         cloudflareAccountId: prev.cloudflareAccountId || accountId,
         cloudflareAccountEmail: prev.cloudflareAccountEmail || profile.email,
+        cloudflareAccountType: prev.cloudflareAccountType || accountType,
+        contactName: prev.contactName || fullName,
+        contactEmail: prev.contactEmail || profile.email,
       }))
       setErrors((prev) => {
         const next = { ...prev }
         delete next.cloudflareAccount
+        delete next.contactName
+        delete next.contactEmail
         return next
       })
     },
@@ -238,7 +209,6 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
     const stepErrors = validateStep(
       wizard.currentStep,
       formData,
-      linkedInProfile,
       cloudflareProfile
     )
     if (Object.keys(stepErrors).length > 0) {
@@ -247,7 +217,7 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
     }
     setErrors({})
     wizard.next()
-  }, [wizard, formData, linkedInProfile, cloudflareProfile])
+  }, [wizard, formData, cloudflareProfile])
 
   const handleSubmit = useCallback(async () => {
     setIsSubmitting(true)
@@ -266,30 +236,26 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
           contactEmail: formData.contactEmail,
           accountEmail: formData.accountEmail || null,
           linkedinUrl: formData.linkedinUrl || null,
-          linkedinAvatarUrl: linkedInProfile?.picture || null,
+          linkedinAvatarUrl: null,
           cloudflareAccountId: formData.cloudflareAccountId || null,
           cloudflareAccountEmail: formData.cloudflareAccountEmail || null,
-          fundingSource:
-            (formData.fundingSource as
-              | "bootstrapped"
-              | "angel"
-              | "pre_seed"
-              | "seed"
-              | "series_a"
-              | "series_b_plus"
-              | "") || null,
-          fundingAmount: formData.fundingAmount || null,
+          cloudflareAccountType: formData.cloudflareAccountType || null,
+          fundingSource: formData.fundingSource || null,
+          fundingAmount:
+            formData.fundingSource === "bootstrapped"
+              ? null
+              : formData.fundingAmount || null,
           investors: formData.investors || null,
-          acceleratorId:
-            formData.acceleratorId &&
-            formData.acceleratorId !== "none" &&
-            formData.acceleratorId !== "other"
-              ? formData.acceleratorId
-              : null,
-          acceleratorOther: formData.acceleratorOther || null,
+          acceleratorId: null,
+          acceleratorOther:
+            formData.acceleratorId === "Other"
+              ? formData.acceleratorOther || null
+              : formData.acceleratorId &&
+                  formData.acceleratorId !== "None"
+                ? formData.acceleratorId
+                : null,
           acceleratorBatch: formData.acceleratorBatch || null,
           referredBy: formData.referredBy || null,
-          promoCode: formData.promoCode || null,
           githubHandle: formData.githubHandle || null,
           twitterHandle: formData.twitterHandle || null,
           companyLinkedinUrl: formData.companyLinkedinUrl || null,
@@ -299,7 +265,6 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
       // Clean up sessionStorage
       sessionStorage.removeItem("wizard_form_data")
       sessionStorage.removeItem("wizard_step")
-      sessionStorage.removeItem("wizard_linkedin_profile")
       sessionStorage.removeItem("wizard_cloudflare_profile")
       sessionStorage.removeItem("cf_oauth_state")
 
@@ -368,8 +333,6 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
               data={formData}
               errors={errors}
               onChange={handleChange}
-              linkedInProfile={linkedInProfile}
-              onLinkedInProfile={handleLinkedInProfile}
               cloudflareProfile={cloudflareProfile}
               onCloudflareProfile={handleCloudflareProfile}
             />
@@ -379,14 +342,6 @@ export function ApplicationWizard({ accelerators }: WizardProps) {
               data={formData}
               errors={errors}
               onChange={handleChange}
-            />
-          )}
-          {wizard.currentStep === 3 && (
-            <StepAccelerator
-              data={formData}
-              errors={errors}
-              onChange={handleChange}
-              accelerators={accelerators}
             />
           )}
         </CardContent>

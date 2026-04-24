@@ -5,6 +5,8 @@ import { runVerification } from "@/server/verify"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { TextShimmer } from "@/components/ui/text-shimmer"
+import { CHECK_PROGRESS_MESSAGES } from "@/lib/constants"
+import { parseVerificationResult } from "@/lib/verification"
 
 interface PublicApplication {
   id: string
@@ -23,23 +25,6 @@ export const Route = createFileRoute("/apply/status/$id")({
   },
   component: StatusPage,
 })
-
-// ─── Verification checks mapped to friendly status messages ─────────────
-
-const CHECK_MESSAGES: { id: string; label: string }[] = [
-  { id: "foundingDate", label: "Checking when you were founded" },
-  { id: "fundingStage", label: "Checking funding stage eligibility" },
-  { id: "website", label: "Visiting your website" },
-  { id: "duplicate", label: "Checking for existing applications" },
-  { id: "linkedin", label: "Reviewing your LinkedIn" },
-  { id: "cloudflare_account", label: "Verifying Cloudflare account" },
-  { id: "businessEmail", label: "Verifying your business email" },
-  { id: "funding", label: "Looking into your funding" },
-  { id: "enterprise", label: "Checking account type" },
-  { id: "badDebt", label: "Verifying account standing" },
-  { id: "github", label: "Reviewing your GitHub activity" },
-  { id: "socialMedia", label: "Checking social media presence" },
-]
 
 // ─── Confetti ───────────────────────────────────────────────────────────
 
@@ -314,18 +299,10 @@ function StatusPage() {
     return () => clearInterval(interval)
   }, [application.id, application.verificationStatus])
 
-  const parsedResult = useMemo(() => {
-    if (!application.verificationResult) return null
-    try {
-      const raw =
-        typeof application.verificationResult === "string"
-          ? JSON.parse(application.verificationResult)
-          : application.verificationResult
-      return raw as Record<string, { status: string; message: string }>
-    } catch {
-      return null
-    }
-  }, [application.verificationResult])
+  const parsedResult = useMemo(
+    () => parseVerificationResult(application.verificationResult),
+    [application.verificationResult]
+  )
 
   const isVerifying =
     application.verificationStatus === "running" ||
@@ -419,7 +396,7 @@ function StatusPage() {
                 </div>
               )}
 
-              {CHECK_MESSAGES.map((check, i) => {
+              {CHECK_PROGRESS_MESSAGES.map((check, i) => {
                 const result = parsedResult?.[check.id]
                 let state: "done" | "active" | "pending"
 

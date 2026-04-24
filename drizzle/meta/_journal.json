@@ -43,6 +43,13 @@
       "when": 1776146135265,
       "tag": "0005_fantastic_warhawk",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1777057660504,
+      "tag": "0006_supreme_maggott",
+      "breakpoints": true
     }
   ]
 }

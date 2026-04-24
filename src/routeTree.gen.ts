@@ -9,19 +9,11 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as LinkedinAuthConfirmationRouteImport } from './routes/linkedin-auth-confirmation'
 import { Route as CloudflareAuthConfirmationRouteImport } from './routes/cloudflare-auth-confirmation'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
-import { Route as AdminIdRouteImport } from './routes/admin/$id'
 import { Route as ApplyStatusIdRouteImport } from './routes/apply/status.$id'
 
-const LinkedinAuthConfirmationRoute =
-  LinkedinAuthConfirmationRouteImport.update({
-    id: '/linkedin-auth-confirmation',
-    path: '/linkedin-auth-confirmation',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const CloudflareAuthConfirmationRoute =
   CloudflareAuthConfirmationRouteImport.update({
     id: '/cloudflare-auth-confirmation',
@@ -38,11 +30,6 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/admin/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AdminIdRoute = AdminIdRouteImport.update({
-  id: '/admin/$id',
-  path: '/admin/$id',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApplyStatusIdRoute = ApplyStatusIdRouteImport.update({
   id: '/apply/status/$id',
   path: '/apply/status/$id',
@@ -52,16 +39,12 @@ const ApplyStatusIdRoute = ApplyStatusIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cloudflare-auth-confirmation': typeof CloudflareAuthConfirmationRoute
-  '/linkedin-auth-confirmation': typeof LinkedinAuthConfirmationRoute
-  '/admin/$id': typeof AdminIdRoute
   '/admin/': typeof AdminIndexRoute
   '/apply/status/$id': typeof ApplyStatusIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cloudflare-auth-confirmation': typeof CloudflareAuthConfirmationRoute
-  '/linkedin-auth-confirmation': typeof LinkedinAuthConfirmationRoute
-  '/admin/$id': typeof AdminIdRoute
   '/admin': typeof AdminIndexRoute
   '/apply/status/$id': typeof ApplyStatusIdRoute
 }
@@ -69,8 +52,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/cloudflare-auth-confirmation': typeof CloudflareAuthConfirmationRoute
-  '/linkedin-auth-confirmation': typeof LinkedinAuthConfirmationRoute
-  '/admin/$id': typeof AdminIdRoute
   '/admin/': typeof AdminIndexRoute
   '/apply/status/$id': typeof ApplyStatusIdRoute
 }
@@ -79,24 +60,14 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/cloudflare-auth-confirmation'
-    | '/linkedin-auth-confirmation'
-    | '/admin/$id'
     | '/admin/'
     | '/apply/status/$id'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/'
-    | '/cloudflare-auth-confirmation'
-    | '/linkedin-auth-confirmation'
-    | '/admin/$id'
-    | '/admin'
-    | '/apply/status/$id'
+  to: '/' | '/cloudflare-auth-confirmation' | '/admin' | '/apply/status/$id'
   id:
     | '__root__'
     | '/'
     | '/cloudflare-auth-confirmation'
-    | '/linkedin-auth-confirmation'
-    | '/admin/$id'
     | '/admin/'
     | '/apply/status/$id'
   fileRoutesById: FileRoutesById
@@ -104,21 +75,12 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CloudflareAuthConfirmationRoute: typeof CloudflareAuthConfirmationRoute
-  LinkedinAuthConfirmationRoute: typeof LinkedinAuthConfirmationRoute
-  AdminIdRoute: typeof AdminIdRoute
   AdminIndexRoute: typeof AdminIndexRoute
   ApplyStatusIdRoute: typeof ApplyStatusIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/linkedin-auth-confirmation': {
-      id: '/linkedin-auth-confirmation'
-      path: '/linkedin-auth-confirmation'
-      fullPath: '/linkedin-auth-confirmation'
-      preLoaderRoute: typeof LinkedinAuthConfirmationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/cloudflare-auth-confirmation': {
       id: '/cloudflare-auth-confirmation'
       path: '/cloudflare-auth-confirmation'
@@ -140,13 +102,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/admin/$id': {
-      id: '/admin/$id'
-      path: '/admin/$id'
-      fullPath: '/admin/$id'
-      preLoaderRoute: typeof AdminIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/apply/status/$id': {
       id: '/apply/status/$id'
       path: '/apply/status/$id'
@@ -160,8 +115,6 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CloudflareAuthConfirmationRoute: CloudflareAuthConfirmationRoute,
-  LinkedinAuthConfirmationRoute: LinkedinAuthConfirmationRoute,
-  AdminIdRoute: AdminIdRoute,
   AdminIndexRoute: AdminIndexRoute,
   ApplyStatusIdRoute: ApplyStatusIdRoute,
 }

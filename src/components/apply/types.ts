@@ -1,3 +1,5 @@
+import type { FundingSource } from "@/lib/constants"
+
 export interface ApplicationFormData {
   // Step 1: Company
   companyName: string
@@ -19,18 +21,16 @@ export interface ApplicationFormData {
   // Step 2 (cont): Cloudflare account (populated via OAuth)
   cloudflareAccountId: string
   cloudflareAccountEmail: string
+  cloudflareAccountType: string
 
-  // Step 3: Funding
-  fundingSource: string
+  // Step 3: Funding & Accelerator
+  fundingSource: FundingSource | ""
   fundingAmount: string
   investors: string
-
-  // Step 4: Accelerator
   acceleratorId: string
   acceleratorOther: string
   acceleratorBatch: string
   referredBy: string
-  promoCode: string
 }
 
 export const defaultFormData: ApplicationFormData = {
@@ -49,6 +49,7 @@ export const defaultFormData: ApplicationFormData = {
   companyLinkedinUrl: "",
   cloudflareAccountId: "",
   cloudflareAccountEmail: "",
+  cloudflareAccountType: "",
   fundingSource: "",
   fundingAmount: "",
   investors: "",
@@ -56,7 +57,6 @@ export const defaultFormData: ApplicationFormData = {
   acceleratorOther: "",
   acceleratorBatch: "",
   referredBy: "",
-  promoCode: "",
 }
 
 export type FormErrors = Partial<

@@ -6,6 +6,7 @@ import {
   FieldDescription,
   FieldError,
 } from "@/components/ui/field"
+import { MAX_COMPANY_AGE_YEARS } from "@/lib/constants"
 import type { ApplicationFormData, FormErrors } from "./types"
 
 interface StepCompanyProps {
@@ -51,7 +52,7 @@ export function StepCompany({ data, errors, onChange }: StepCompanyProps) {
           id="foundedYear"
           type="number"
           placeholder={String(new Date().getFullYear())}
-          min={new Date().getFullYear() - 7}
+          min={new Date().getFullYear() - MAX_COMPANY_AGE_YEARS}
           max={new Date().getFullYear()}
           value={data.foundedYear}
           onChange={(e) => onChange("foundedYear", e.target.value)}

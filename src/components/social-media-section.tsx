@@ -173,12 +173,6 @@ function PlatformCard({ platform }: { platform: SocialPlatform }) {
           </p>
         )}
 
-        {platform.platform === "linkedin" && details.verifiedViaOAuth && (
-          <span className="mt-0.5 inline-block text-[10px] text-emerald-600">
-            Verified via OAuth
-          </span>
-        )}
-
         {details.company && (
           <p className="mt-0.5 text-[10px] text-muted-foreground">
             {String(details.company)}

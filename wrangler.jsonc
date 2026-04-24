@@ -26,16 +26,18 @@
 
   // Secrets (set via `wrangler secret put <NAME>` for production)
   // Locally these are read from .dev.vars
-  // GITHUB_TOKEN, LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, PARALLEL_API_KEY
+  // GITHUB_TOKEN, YOU_COM_API_KEY
   // CF_OAUTH_CLIENT_ID, CF_OAUTH_CLIENT_SECRET
+  // SALESFORCE_CLIENT_ID, SALESFORCE_CLIENT_SECRET, SALESFORCE_REFRESH_TOKEN
 
   // Non-secret vars (environment-specific config)
   "vars": {
-    "LINKEDIN_REDIRECT_URI": "http://localhost:3000/linkedin-auth-confirmation",
     "CF_OAUTH_REDIRECT_URI": "http://localhost:3000/cloudflare-auth-confirmation",
     "CF_DASH_BASE_URL": "https://dash.staging.cloudflare.com",
     "CF_API_BASE_URL": "https://api.staging.cloudflare.com",
     "SENDER_EMAIL": "noreply@startup.cfdata.org",
+    "NINJAPANEL_URL": "https://ninjapanel-staging.cfdata.org",
+    "SALESFORCE_ENV": "staging",
   },
 
   // Send Email binding (Cloudflare Email Routing)

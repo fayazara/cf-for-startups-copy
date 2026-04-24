@@ -15,28 +15,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { getLinkedInAuthUrl } from "@/server/linkedin"
 import { getCloudflareAuthUrl } from "@/server/cloudflare"
 import type { ApplicationFormData, FormErrors } from "./types"
+import { LogosCloudflareIcon } from "../cloudflare-logo"
 
 interface StepContactProps {
   data: ApplicationFormData
   errors: FormErrors
   onChange: (field: keyof ApplicationFormData, value: string) => void
-  linkedInProfile: LinkedInProfileData | null
-  onLinkedInProfile: (profile: LinkedInProfileData) => void
   cloudflareProfile: CloudflareProfileData | null
   onCloudflareProfile: (profile: CloudflareProfileData) => void
-}
-
-export interface LinkedInProfileData {
-  linkedinId: string
-  name: string
-  firstName: string
-  lastName: string
-  email: string
-  emailVerified: boolean
-  picture: string
 }
 
 export interface CloudflareProfileData {
@@ -44,32 +32,16 @@ export interface CloudflareProfileData {
   email: string
   firstName: string
   lastName: string
-  accounts: Array<{ id: string; name: string }>
+  accounts: Array<{ id: string; name: string; type?: string }>
 }
 
 export function StepContact({
   data,
   errors,
   onChange,
-  linkedInProfile,
-  onLinkedInProfile,
   cloudflareProfile,
   onCloudflareProfile,
 }: StepContactProps) {
-  // Check sessionStorage for LinkedIn profile on mount (after redirect)
-  useEffect(() => {
-    const stored = sessionStorage.getItem("linkedin_profile")
-    if (stored) {
-      try {
-        const profile = JSON.parse(stored) as LinkedInProfileData
-        onLinkedInProfile(profile)
-        sessionStorage.removeItem("linkedin_profile")
-      } catch {
-        // ignore
-      }
-    }
-  }, [onLinkedInProfile])
-
   // Check sessionStorage for Cloudflare profile on mount (after redirect)
   useEffect(() => {
     const stored = sessionStorage.getItem("cloudflare_profile")
@@ -84,14 +56,6 @@ export function StepContact({
     }
   }, [onCloudflareProfile])
 
-  const handleLinkedInAuth = useCallback(async () => {
-    // Save current form state to sessionStorage so we can restore after redirect
-    const formState = sessionStorage.getItem("wizard_form_data")
-    const state = encodeURIComponent(formState || "{}")
-    const result = await getLinkedInAuthUrl({ data: state })
-    window.location.href = result.url
-  }, [])
-
   const handleCloudflareAuth = useCallback(async () => {
     // Generate a CSRF nonce for the state parameter
     const nonce = crypto.randomUUID()
@@ -102,50 +66,6 @@ export function StepContact({
 
   return (
     <FieldGroup>
-      {/* LinkedIn Auth */}
-      <Field>
-        <FieldLabel>LinkedIn Verification</FieldLabel>
-        {linkedInProfile ? (
-          <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-3">
-            {linkedInProfile.picture && (
-              <img
-                src={linkedInProfile.picture}
-                alt=""
-                className="size-10 rounded-full"
-              />
-            )}
-            <div className="flex flex-1 flex-col">
-              <span className="text-sm font-medium">
-                {linkedInProfile.name}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {linkedInProfile.email}
-              </span>
-            </div>
-            <span className="text-xs font-medium text-emerald-600">
-              Verified
-            </span>
-          </div>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-center gap-2"
-            onClick={handleLinkedInAuth}
-          >
-            <svg viewBox="0 0 24 24" className="size-4" fill="currentColor">
-              <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-            </svg>
-            Sign in with LinkedIn
-          </Button>
-        )}
-        <FieldDescription>
-          {linkedInProfile
-            ? "Your LinkedIn identity has been verified."
-            : "Required. We verify your professional identity through LinkedIn."}
-        </FieldDescription>
-      </Field>
-
       {/* Cloudflare Account Auth */}
       <Field data-invalid={!!errors.cloudflareAccount || undefined}>
         <FieldLabel>Cloudflare Account</FieldLabel>
@@ -186,9 +106,17 @@ export function StepContact({
                 </label>
                 <Select
                   value={data.cloudflareAccountId}
-                  onValueChange={(value) =>
+                  onValueChange={(value) => {
                     onChange("cloudflareAccountId", value ?? "")
-                  }
+                    // Also update account type when switching accounts
+                    const selected = cloudflareProfile.accounts.find(
+                      (a) => a.id === value
+                    )
+                    onChange(
+                      "cloudflareAccountType",
+                      selected?.type ?? ""
+                    )
+                  }}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Choose an account" />
@@ -208,25 +136,22 @@ export function StepContact({
             )}
           </div>
         ) : (
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-center gap-2"
-            onClick={handleCloudflareAuth}
-          >
-            <svg viewBox="0 0 64 64" className="size-4" fill="none">
-              <path
-                d="M45.2 29.08a8.73 8.73 0 0 1 8.8 8.66c0 4.78-3.94 8.66-8.8 8.66H18.8C13.94 46.4 10 42.52 10 37.74c0-4.78 3.94-8.66 8.8-8.66.82 0 1.6.11 2.36.32A11.03 11.03 0 0 1 32 20c5.08 0 9.42 3.4 10.74 8.06.78-.16 1.6-.24 2.46-.24z"
-                fill="#f6821f"
-              />
-            </svg>
-            Connect Cloudflare Account
-          </Button>
+          <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full justify-center gap-2"
+              onClick={handleCloudflareAuth}
+            >
+              <LogosCloudflareIcon />
+              Connect Cloudflare Account
+            </Button>
+          </div>
         )}
         <FieldDescription>
           {cloudflareProfile
             ? "Your Cloudflare account is connected. Credits will be applied to the selected account."
-            : "Required. Connect your Cloudflare account so we can apply credits directly."}
+            : "Optional. Connect your Cloudflare account so we can apply credits directly, or skip to continue without connecting."}
         </FieldDescription>
         {errors.cloudflareAccount && (
           <FieldError>{errors.cloudflareAccount}</FieldError>
@@ -273,6 +198,20 @@ export function StepContact({
         />
         <FieldDescription>
           Optional. Your GitHub username so we can see your work.
+        </FieldDescription>
+      </Field>
+
+      <Field>
+        <FieldLabel htmlFor="linkedinUrl">LinkedIn Profile</FieldLabel>
+        <Input
+          id="linkedinUrl"
+          type="url"
+          placeholder="https://linkedin.com/in/janesmith"
+          value={data.linkedinUrl}
+          onChange={(e) => onChange("linkedinUrl", e.target.value)}
+        />
+        <FieldDescription>
+          Optional. Your personal LinkedIn profile URL.
         </FieldDescription>
       </Field>
 

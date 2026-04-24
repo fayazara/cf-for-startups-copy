@@ -9,6 +9,7 @@ import { env } from "cloudflare:workers"
 export interface CloudflareAccount {
   id: string
   name: string
+  type?: string
 }
 
 export interface CloudflareProfile {
@@ -135,6 +136,7 @@ export const exchangeCloudflareCode = createServerFn({ method: "POST" })
       accounts: accountsData.result.map((a) => ({
         id: a.id,
         name: a.name,
+        type: a.type,
       })),
     } satisfies CloudflareProfile
   })

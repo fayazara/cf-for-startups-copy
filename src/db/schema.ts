@@ -1,5 +1,6 @@
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core"
 import { sql } from "drizzle-orm"
+import { FUNDING_SOURCES } from "@/lib/constants"
 
 // ─── Applications ───────────────────────────────────────────────────────────
 
@@ -25,14 +26,7 @@ export const applications = sqliteTable("applications", {
 
   // Funding info
   fundingSource: text("funding_source", {
-    enum: [
-      "bootstrapped",
-      "angel",
-      "pre_seed",
-      "seed",
-      "series_a",
-      "series_b_plus",
-    ],
+    enum: FUNDING_SOURCES as unknown as [string, ...string[]],
   }),
   fundingAmount: text("funding_amount"),
   investors: text("investors"),
@@ -48,6 +42,12 @@ export const applications = sqliteTable("applications", {
   cloudflareAccountId: text("cloudflare_account_id"),
   cloudflareZoneId: text("cloudflare_zone_id"),
   cloudflareAccountEmail: text("cloudflare_account_email"),
+  cloudflareAccountType: text("cloudflare_account_type"),
+
+  // Salesforce
+  salesforceLeadId: text("salesforce_lead_id"),
+  salesforceAccountId: text("salesforce_account_id"),
+  salesforceConvertedAt: text("salesforce_converted_at"),
 
   // Status & workflow
   status: text("status", {
@@ -58,6 +58,8 @@ export const applications = sqliteTable("applications", {
   creditTier: integer("credit_tier"),
   recommendedTier: integer("recommended_tier"),
   creditsAllocated: integer("credits_allocated").notNull().default(0),
+  creditsDistributedAt: text("credits_distributed_at"),
+  enterpriseUpgradedAt: text("enterprise_upgraded_at"),
 
   // Agent verification
   verificationStatus: text("verification_status", {

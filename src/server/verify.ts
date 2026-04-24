@@ -4,66 +4,85 @@ import { createDb, schema } from "@/db"
 import { eq, or, like, and, ne } from "drizzle-orm"
 import type { Application } from "@/db/schema"
 import { fetchGitHubData, type GitHubData } from "./github"
+import {
+  MAX_COMPANY_AGE_YEARS,
+  FUNDING_AMOUNT_MAP,
+  TIER1_VCS,
+  FREE_EMAIL_PROVIDERS,
+} from "@/lib/constants"
+import { extractDomain } from "@/lib/verification"
+import type { CheckResult, CheckResults, AiAnalysis } from "@/lib/verification"
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
-interface CheckResult {
-  status: "pass" | "fail" | "warn" | "skip" | "error"
-  message: string
-  sources?: { url: string; title: string }[]
-  details?: Record<string, unknown>
-}
-
-interface ParallelSearchResult {
+interface WebSearchResult {
   url: string
   title: string
   publish_date?: string
   excerpts: string[]
 }
 
+interface YouComResult {
+  url: string
+  title: string
+  description: string
+  page_age?: string
+  snippets?: string[]
+}
+
+interface YouComResponse {
+  results: {
+    web?: YouComResult[]
+    news?: YouComResult[]
+  }
+}
+
 async function searchWeb(
-  objective: string,
+  query: string,
   maxResults = 5
-): Promise<ParallelSearchResult[]> {
+): Promise<WebSearchResult[]> {
   try {
-    const resp = await fetch("https://api.parallel.ai/v1beta/search", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": env.PARALLEL_API_KEY,
-      },
-      body: JSON.stringify({
-        mode: "one-shot",
-        search_queries: null,
-        max_results: maxResults,
-        objective,
-      }),
-      signal: AbortSignal.timeout(20000),
+    const params = new URLSearchParams({
+      query,
+      count: String(maxResults),
+      language: "EN",
+      crawl_timeout: "10",
     })
+    const resp = await fetch(
+      `https://ydc-index.io/v1/search?${params.toString()}`,
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          "X-API-KEY": env.YOU_COM_API_KEY,
+        },
+        signal: AbortSignal.timeout(20000),
+      }
+    )
     if (!resp.ok) return []
-    const data = (await resp.json()) as { results: ParallelSearchResult[] }
-    return data.results || []
+    const data = (await resp.json()) as YouComResponse
+
+    // Merge web and news results, preferring web results
+    const webResults = data.results?.web || []
+    const newsResults = data.results?.news || []
+    const allResults = [...webResults, ...newsResults].slice(0, maxResults)
+
+    return allResults.map((r) => ({
+      url: r.url,
+      title: r.title,
+      publish_date: r.page_age,
+      excerpts: r.snippets?.length
+        ? r.snippets
+        : r.description
+          ? [r.description]
+          : [],
+    }))
   } catch {
     return []
   }
 }
 
-type CheckResults = Record<string, CheckResult>
-
 // ─── AI Ranking ────────────────────────────────────────────────────────────
-
-interface RiskFlag {
-  severity: "critical" | "warning" | "info"
-  flag: string
-  detail: string
-}
-
-interface AiAnalysis {
-  score: number
-  summary: string
-  riskFlags: RiskFlag[]
-  recommendation: string // markdown: action + bullet-point reasoning
-}
 
 async function generateAiAnalysis(
   app: Application,
@@ -179,21 +198,6 @@ Be specific about risks. Don't invent problems that aren't in the data.`
   }
 }
 
-// ─── Tier 1 VCs ────────────────────────────────────────────────────────────
-
-const TIER1_VCS = [
-  "y combinator",
-  "yc",
-  "a16z",
-  "andreessen horowitz",
-  "sequoia",
-  "sequoia capital",
-  "plug and play",
-  "plug & play",
-  "station f",
-  "stationf",
-]
-
 // ─── The server function that runs verification ────────────────────────────
 
 export const runVerification = createServerFn({ method: "POST" })
@@ -207,13 +211,7 @@ export const runVerification = createServerFn({ method: "POST" })
     })
     if (!app) return { success: false, error: "Application not found" }
 
-    let acceleratorTier: string | null = null
-    if (app.acceleratorId) {
-      const acc = await db.query.accelerators.findFirst({
-        where: eq(schema.accelerators.id, app.acceleratorId),
-      })
-      acceleratorTier = acc?.tier ?? null
-    }
+
 
     const checks: CheckResults = {}
 
@@ -237,15 +235,16 @@ export const runVerification = createServerFn({ method: "POST" })
         })
         .where(eq(schema.applications.id, applicationId))
 
-      // 1. Founding Date — must be within the last 7 years
+      // 1. Founding Date — must be within the allowed age limit
       const currentYear = new Date().getFullYear()
       const age = currentYear - app.foundedYear
+      const recentYearPattern = new RegExp(`(${currentYear}|${currentYear - 1})`)
       await saveProgress(
         "foundingDate",
-        age > 7
+        age > MAX_COMPANY_AGE_YEARS
           ? {
               status: "fail",
-              message: `Founded ${age} years ago (${app.foundedYear}). Must be within 7 years.`,
+              message: `Founded ${age} years ago (${app.foundedYear}). Must be within ${MAX_COMPANY_AGE_YEARS} years.`,
             }
           : app.foundedYear > currentYear
             ? {
@@ -367,12 +366,7 @@ export const runVerification = createServerFn({ method: "POST" })
 
       // 4. Duplicate Check
       try {
-        let cleanDomain = app.website
-        try {
-          cleanDomain = new URL(app.website).hostname
-        } catch {
-          cleanDomain = app.website.replace(/^https?:\/\//, "").split("/")[0]
-        }
+        const cleanDomain = extractDomain(app.website)
         const existing = await db.query.applications.findMany({
           where: or(
             like(schema.applications.website, `%${cleanDomain}%`),
@@ -406,18 +400,87 @@ export const runVerification = createServerFn({ method: "POST" })
         })
       }
 
-      // 5. LinkedIn — if the URL was set via OAuth, the identity is already verified
+      // 5. LinkedIn — verify the profile exists and matches via web search
       if (!app.linkedinUrl) {
         await saveProgress("linkedin", {
           status: "warn",
           message: "No LinkedIn profile provided.",
         })
       } else {
-        // LinkedIn URL was set by OAuth flow — identity is verified
-        await saveProgress("linkedin", {
-          status: "pass",
-          message: `LinkedIn identity verified via OAuth for ${app.contactName}.`,
-        })
+        try {
+          const linkedinSources: { url: string; title: string }[] = [
+            { url: app.linkedinUrl, title: "linkedin.com" },
+          ]
+
+          // Extract profile slug from URL
+          const profileSlug = app.linkedinUrl.match(
+            /linkedin\.com\/in\/([^/?#]+)/
+          )?.[1]
+
+          if (profileSlug) {
+            // Search for the LinkedIn profile to verify it exists and matches the applicant
+            const linkedinResults = await searchWeb(
+              `site:linkedin.com/in/${profileSlug} ${app.contactName}`,
+              3
+            )
+
+            for (const r of linkedinResults) {
+              try {
+                linkedinSources.push({
+                  url: r.url,
+                  title: new URL(r.url).hostname,
+                })
+              } catch {
+                // skip
+              }
+            }
+
+            // Check if any results reference the profile
+            const profileFound = linkedinResults.some(
+              (r) =>
+                r.url.toLowerCase().includes("linkedin.com/in/") &&
+                (r.excerpts.some((e) =>
+                  e
+                    .toLowerCase()
+                    .includes(app.contactName.split(" ")[0].toLowerCase())
+                ) ||
+                  r.title
+                    .toLowerCase()
+                    .includes(app.contactName.split(" ")[0].toLowerCase()))
+            )
+
+            if (profileFound) {
+              await saveProgress("linkedin", {
+                status: "pass",
+                message: `LinkedIn profile found for ${app.contactName} via web search.`,
+                sources: linkedinSources,
+              })
+            } else if (linkedinResults.length > 0) {
+              await saveProgress("linkedin", {
+                status: "pass",
+                message: `LinkedIn profile URL provided. Found ${linkedinResults.length} search result(s).`,
+                sources: linkedinSources,
+              })
+            } else {
+              await saveProgress("linkedin", {
+                status: "warn",
+                message: `LinkedIn URL provided but could not verify profile via web search.`,
+                sources: linkedinSources,
+              })
+            }
+          } else {
+            await saveProgress("linkedin", {
+              status: "warn",
+              message: `LinkedIn URL provided but could not extract profile slug.`,
+              sources: linkedinSources,
+            })
+          }
+        } catch (e) {
+          await saveProgress("linkedin", {
+            status: "warn",
+            message: `Could not verify LinkedIn: ${e instanceof Error ? e.message : "Unknown"}.`,
+          })
+        }
       }
 
       // 5b. Cloudflare Account — verify the applicant connected a real CF account
@@ -439,54 +502,17 @@ export const runVerification = createServerFn({ method: "POST" })
 
       // 5c. Business Email — must match company domain, no free email providers
       {
-        const FREE_EMAIL_PROVIDERS = [
-          "gmail.com",
-          "googlemail.com",
-          "yahoo.com",
-          "yahoo.co.in",
-          "hotmail.com",
-          "outlook.com",
-          "live.com",
-          "aol.com",
-          "icloud.com",
-          "me.com",
-          "mail.com",
-          "protonmail.com",
-          "proton.me",
-          "zoho.com",
-          "yandex.com",
-          "gmx.com",
-          "gmx.net",
-          "fastmail.com",
-          "tutanota.com",
-          "tuta.io",
-          "hey.com",
-          "pm.me",
-          "163.com",
-          "qq.com",
-          "126.com",
-        ]
-
         const emailDomain = app.contactEmail.split("@")[1]?.toLowerCase()
-        let websiteDomain = ""
-        try {
-          websiteDomain = new URL(app.website).hostname
-            .replace(/^www\./, "")
-            .toLowerCase()
-        } catch {
-          websiteDomain = app.website
-            .replace(/^https?:\/\//, "")
-            .replace(/^www\./, "")
-            .split("/")[0]
-            .toLowerCase()
-        }
+        const websiteDomain = extractDomain(app.website)
+          .replace(/^www\./, "")
+          .toLowerCase()
 
         if (!emailDomain) {
           await saveProgress("businessEmail", {
             status: "fail",
             message: "Invalid email address — could not extract domain.",
           })
-        } else if (FREE_EMAIL_PROVIDERS.includes(emailDomain)) {
+        } else if ((FREE_EMAIL_PROVIDERS as readonly string[]).includes(emailDomain)) {
           await saveProgress("businessEmail", {
             status: "fail",
             message: `Personal email provider detected (${emailDomain}). A business email matching your company domain is required.`,
@@ -517,19 +543,18 @@ export const runVerification = createServerFn({ method: "POST" })
       // 6. Funding Verification — use Parallel search API
       //    Bootstrapped companies are exempt from the "funded within 12 months" rule.
       //    For funded companies, we verify funding exists AND check recency.
-      if (app.fundingSource === "bootstrapped" || !app.fundingSource) {
+      if (
+        app.fundingSource === "bootstrapped" ||
+        app.fundingSource === "no_external_funding" ||
+        !app.fundingSource
+      ) {
         await saveProgress("funding", {
           status: "pass",
           message: "Bootstrapped/self-funded. No funding recency requirement.",
         })
       } else {
         try {
-          let cleanDomain = app.website
-          try {
-            cleanDomain = new URL(app.website).hostname
-          } catch {
-            cleanDomain = app.website.replace(/^https?:\/\//, "").split("/")[0]
-          }
+          const cleanDomain = extractDomain(app.website)
 
           // Search with recency hints to find recent funding news
           const now = new Date()
@@ -604,10 +629,6 @@ export const runVerification = createServerFn({ method: "POST" })
                   break
                 }
               }
-              // Check for recent year mentions in excerpts alongside funding keywords
-              const recentYearPattern = new RegExp(
-                `(${recentYear}|${prevYear})`
-              )
               const hasRecentYear = r.excerpts.some(
                 (e) =>
                   recentYearPattern.test(e) &&
@@ -653,11 +674,37 @@ export const runVerification = createServerFn({ method: "POST" })
         }
       }
 
-      // 7. Enterprise Check (stub)
-      await saveProgress("enterprise", {
-        status: "pass",
-        message: "Enterprise check passed (stub).",
-      })
+      // 7. Enterprise Check — verify the account is NOT already an enterprise account
+      //    Enterprise accounts are ineligible for startup program credits.
+      {
+        const accountType = app.cloudflareAccountType?.toLowerCase()
+        if (!app.cloudflareAccountId) {
+          await saveProgress("enterprise", {
+            status: "warn",
+            message:
+              "No Cloudflare account connected — cannot verify account type.",
+          })
+        } else if (
+          accountType === "enterprise" ||
+          accountType === "enterprise_trial"
+        ) {
+          await saveProgress("enterprise", {
+            status: "fail",
+            message: `Account is already an enterprise account (type: ${app.cloudflareAccountType}). Enterprise accounts are not eligible for startup credits.`,
+          })
+        } else if (accountType === "startup") {
+          await saveProgress("enterprise", {
+            status: "warn",
+            message:
+              "Account is already in the startup program. Credits may have been previously allocated.",
+          })
+        } else {
+          await saveProgress("enterprise", {
+            status: "pass",
+            message: `Account type is "${app.cloudflareAccountType || "free"}". Eligible for startup program upgrade.`,
+          })
+        }
+      }
 
       // 8. Bad Debt (stub)
       await saveProgress("badDebt", {
@@ -772,23 +819,87 @@ export const runVerification = createServerFn({ method: "POST" })
           })
         }
 
-        // ── LinkedIn (personal): OAuth-verified = active enough ──
+        // ── LinkedIn (personal): search for recent activity ──
         if (app.linkedinUrl) {
-          // They just logged in via OAuth, so the account is active
-          activitySignals.push(
-            "LinkedIn: identity verified via recent OAuth sign-in"
-          )
+          const linkedinProfileUrl = app.linkedinUrl
+          let linkedinExists = false
+          let linkedinActive = false
+          let linkedinLastActivity: string | undefined
+
+          // Extract profile slug
+          const profileSlug = linkedinProfileUrl.match(
+            /linkedin\.com\/in\/([^/?#]+)/
+          )?.[1]
+
+          if (profileSlug) {
+            // Search for recent LinkedIn activity
+            const linkedinResults = await searchWeb(
+              `site:linkedin.com/in/${profileSlug} ${app.contactName} ${new Date().getFullYear()}`,
+              3
+            )
+
+            if (linkedinResults.length > 0) {
+              linkedinExists = true
+              for (const r of linkedinResults) {
+                socialSources.push({
+                  url: r.url,
+                  title: "LinkedIn",
+                })
+                if (r.publish_date) {
+                  const pubDate = new Date(r.publish_date)
+                  if (pubDate >= twelveMonthsAgo) {
+                    linkedinActive = true
+                    linkedinLastActivity = `Activity found from ${pubDate.toISOString().split("T")[0]}`
+                    break
+                  }
+                }
+                if (r.excerpts.some((e) => recentYearPattern.test(e))) {
+                  linkedinActive = true
+                  linkedinLastActivity =
+                    "Recent activity found in search results"
+                  break
+                }
+              }
+              if (!linkedinActive) {
+                linkedinLastActivity =
+                  "Profile found but could not confirm recent activity"
+              }
+            } else {
+              // Try broader search without year
+              const broadResults = await searchWeb(
+                `site:linkedin.com/in/${profileSlug} ${app.contactName}`,
+                3
+              )
+              if (broadResults.length > 0) {
+                linkedinExists = true
+                linkedinLastActivity =
+                  "Profile found but could not confirm recent activity"
+                for (const r of broadResults) {
+                  socialSources.push({
+                    url: r.url,
+                    title: "LinkedIn",
+                  })
+                }
+              }
+            }
+          }
+
           platforms.push({
             platform: "linkedin",
-            url: app.linkedinUrl,
-            exists: true,
-            active: true,
-            lastActivity: "Verified via OAuth (recent sign-in)",
+            url: linkedinProfileUrl,
+            exists: linkedinExists || true, // URL was provided, so we assume it exists
+            active: linkedinActive,
+            lastActivity: linkedinLastActivity,
             details: {
               name: app.contactName,
-              verifiedViaOAuth: true,
             },
           })
+
+          if (linkedinActive) {
+            activitySignals.push(
+              `LinkedIn: ${linkedinLastActivity}`
+            )
+          }
         }
 
         // ── Company LinkedIn: search for recent posts/activity ──
@@ -819,10 +930,6 @@ export const runVerification = createServerFn({ method: "POST" })
                   break
                 }
               }
-              // Check excerpts for recent year mentions
-              const recentYearPattern = new RegExp(
-                `(${new Date().getFullYear()}|${new Date().getFullYear() - 1})`
-              )
               if (r.excerpts.some((e) => recentYearPattern.test(e))) {
                 companyActive = true
                 companyLastActivity = "Recent activity found in search results"
@@ -965,7 +1072,7 @@ export const runVerification = createServerFn({ method: "POST" })
         }
 
         // ── Fallback: web search if we have no signals yet ──
-        let webSearchResults: ParallelSearchResult[] = []
+        let webSearchResults: WebSearchResult[] = []
         if (activitySignals.length === 0) {
           webSearchResults = await searchWeb(
             `"${app.companyName}" (linkedin OR twitter OR x.com OR github) ${new Date().getFullYear()}`,
@@ -985,9 +1092,6 @@ export const runVerification = createServerFn({ method: "POST" })
               isRecent = new Date(r.publish_date) >= twelveMonthsAgo
             }
             if (!isRecent) {
-              const recentYearPattern = new RegExp(
-                `(${new Date().getFullYear()}|${new Date().getFullYear() - 1})`
-              )
               isRecent = r.excerpts.some((e) => recentYearPattern.test(e))
             }
 
@@ -1065,39 +1169,34 @@ export const runVerification = createServerFn({ method: "POST" })
       const hasTier1VC = investorList.some((inv) =>
         TIER1_VCS.some((vc) => inv.includes(vc))
       )
-      const amountMap: Record<string, number> = {
-        "0": 0,
-        "0-100k": 50000,
-        "100k-500k": 300000,
-        "500k-1m": 750000,
-        "1m-3m": 2000000,
-        "3m-10m": 6500000,
-        "10m+": 10000000,
-      }
-      const estimated = amountMap[app.fundingAmount || "0"] ?? 0
+      const estimated = FUNDING_AMOUNT_MAP[app.fundingAmount || "0"] ?? 0
+
+      const hasVCPartner = !!app.acceleratorOther
 
       let tier: number, reason: string
-      if (estimated >= 3000000 || hasTier1VC) {
+      if (estimated >= 5000000) {
         tier = 350000
         reason = [
-          estimated >= 3000000 ? "$3M+ in funding" : "",
+          "$5M+ in funding",
+          hasVCPartner ? `affiliated partner (${app.acceleratorOther})` : "",
           hasTier1VC ? "backed by Tier 1 VC" : "",
         ]
           .filter(Boolean)
           .join(", ")
       } else if (estimated >= 1000000) {
-        tier = 350000
-        reason = "$1M-$3M funding range (Series A/B)"
-      } else if (estimated > 0 && app.fundingSource !== "bootstrapped") {
         tier = 100000
-        reason = `Pre-seed / seed funding (${app.fundingSource})`
+        reason = [
+          "$1M+ in funding",
+          hasVCPartner ? `affiliated partner (${app.acceleratorOther})` : "",
+          hasTier1VC ? "backed by Tier 1 VC" : "",
+        ]
+          .filter(Boolean)
+          .join(", ")
       } else {
         tier = 10000
-        reason = "Bootstrapped / no minimum funding"
-      }
-      if (acceleratorTier === "tier1" && tier < 350000) {
-        tier = 350000
-        reason += " + Tier 1 accelerator"
+        reason = estimated > 0
+          ? `Under $1M in funding (${app.fundingSource})`
+          : "Bootstrapped / no external funding"
       }
 
       await saveProgress("creditTier", {
@@ -1139,12 +1238,7 @@ export const runVerification = createServerFn({ method: "POST" })
       }
 
       // ── Find similar applications ──────────────────────
-      let cleanDomain = app.website
-      try {
-        cleanDomain = new URL(app.website).hostname
-      } catch {
-        cleanDomain = app.website.replace(/^https?:\/\//, "").split("/")[0]
-      }
+      const similarDomain = extractDomain(app.website)
       const similarApps = await db.query.applications.findMany({
         where: and(
           ne(schema.applications.id, applicationId),
@@ -1157,7 +1251,7 @@ export const runVerification = createServerFn({ method: "POST" })
               schema.applications.acceleratorId,
               app.acceleratorId || "___NOMATCH___"
             ),
-            like(schema.applications.website, `%${cleanDomain}%`)
+            like(schema.applications.website, `%${similarDomain}%`)
           )
         ),
         columns: {
